@@ -37,9 +37,11 @@ import org.apache.flink.util.OutputTag;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 
 public class StreamingJob extends AnomalyDetector {
@@ -201,8 +203,10 @@ public class StreamingJob extends AnomalyDetector {
 					// JSON->CSV
 					JsonNode jsonTree = new ObjectMapper().readTree(value);
 					Builder csvSchemaBuilder = CsvSchema.builder();
-					//JsonNode firstObject = jsonTree.elements().next();
-					jsonTree.fieldNames().forEachRemaining(fieldName -> {csvSchemaBuilder.addColumn(fieldName);} );
+					TreeSet<String> sortedFieldNames = new TreeSet<>();
+					Iterator<String> fieldNames = jsonTree.fieldNames();
+					fieldNames.forEachRemaining(sortedFieldNames::add);
+					sortedFieldNames.forEach(csvSchemaBuilder::addColumn);
 					CsvSchema csvSchema = csvSchemaBuilder.build();
 					CsvMapper csvMapper = new CsvMapper();
 					String csvOut = csvMapper.writerFor(JsonNode.class)

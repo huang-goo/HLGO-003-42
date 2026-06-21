@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 @SuppressWarnings("serial")
 public class AnomalyJsonToStringPayloadFn extends RichMapFunction<String, String> {
@@ -47,7 +48,14 @@ public class AnomalyJsonToStringPayloadFn extends RichMapFunction<String, String
 	}
 
 	private static enum measureTypes {
-		CONTINUOUS, SAMPLED_REACTOR_FEED_STREAM6, SAMPLED_PURGE_GAS_ANALYSIS_STREAM9, SAMPLED_PRODUCT_ANALYSIS_STREAM11;
+		CONTINUOUS, 
+		SAMPLED_REACTOR_FEED_STREAM6, 
+		SAMPLED_PURGE_GAS_ANALYSIS_STREAM9, 
+		SAMPLED_PRODUCT_ANALYSIS_STREAM11,
+		CONTINUOUS_REACTOR_FEED_STREAM6,
+		CONTINUOUS_PURGE_GAS_STREAM9,
+		CONTINUOUS_PRODUCT_ANALYSIS_STREAM11
+		;
 	}
 
 	public static ArrayList<String> tepMeasureVariables(measureTypes val) {
@@ -75,6 +83,9 @@ public class AnomalyJsonToStringPayloadFn extends RichMapFunction<String, String
 		ArrayList<String> reactor_feed_analysis_stream6 = new ArrayList<String>();
 		ArrayList<String> purge_gas_analysis_stream9 = new ArrayList<String>();
 		ArrayList<String> product_analysis_stream11 = new ArrayList<String>();
+		ArrayList<String> cont_reactor_feed_analysis_stream6 = new ArrayList<String>();
+		ArrayList<String> cont_purge_gas_analysis_stream9 = new ArrayList<String>();
+		ArrayList<String> cont_product_analysis_stream11 = new ArrayList<String>();
 		for (int i = 1; i <= 41; i++) {
 			if (i <= 22)
 				cont_process_measurements.add("xmeas_" + i);
@@ -84,6 +95,12 @@ public class AnomalyJsonToStringPayloadFn extends RichMapFunction<String, String
 				purge_gas_analysis_stream9.add("xmeas_" + i);
 			if (i >= 37 && i <= 41)
 				product_analysis_stream11.add("xmeas_" + i);
+			if (i >= 6 && i <= 9)
+				cont_reactor_feed_analysis_stream6.add("xmeas_" + i);
+			if (i >= 10 && i <= 13)
+				cont_purge_gas_analysis_stream9.add("xmeas_" + i);
+			if (i >= 15 && i <= 19)
+				cont_product_analysis_stream11.add("xmeas_" + i);
 		}
 		switch (val) {
 		case CONTINUOUS:
@@ -94,10 +111,32 @@ public class AnomalyJsonToStringPayloadFn extends RichMapFunction<String, String
 			return purge_gas_analysis_stream9;
 		case SAMPLED_PRODUCT_ANALYSIS_STREAM11:
 			return product_analysis_stream11;
+		case CONTINUOUS_REACTOR_FEED_STREAM6:
+			return cont_reactor_feed_analysis_stream6;
+		case CONTINUOUS_PURGE_GAS_STREAM9:
+			return cont_purge_gas_analysis_stream9;
+		case CONTINUOUS_PRODUCT_ANALYSIS_STREAM11:
+			return cont_product_analysis_stream11;
+		default:
+			break;
 		}
 		return null;
 	}
 	
+	private Double[] toSortedDoubleArray(Map<String, String> measures, List<String> orderedFieldNames) {
+		Double[] result = new Double[orderedFieldNames.size()];
+		for (int i = 0; i < orderedFieldNames.size(); i++) {
+			String fieldName = orderedFieldNames.get(i);
+			String value = measures.get(fieldName);
+			if (value != null) {
+				result[i] = Double.parseDouble(value);
+			} else {
+				result[i] = 0.0;
+			}
+		}
+		return result;
+	}
+
 	/*
 	 * use `map`for 
 	 * a) create an overall anomaly value using all double measurement values 
@@ -108,85 +147,58 @@ public class AnomalyJsonToStringPayloadFn extends RichMapFunction<String, String
 			HashMap<String, Object> map = new Gson().fromJson(jsonString,
 					new TypeToken<HashMap<String, JsonElement>>() {
 					}.getType());
-			Map<String, String> analyzedMeasures1 = new HashMap<>(map.size());
-			Map<String, String> analyzedMeasures2 = new HashMap<>(map.size());
-			Map<String, String> analyzedMeasures3 = new HashMap<>(map.size());
-			Map<String, String> timestreamMeasures = new HashMap<>(map.size());
+			Map<String, String> analyzedMeasures1 = new TreeMap<>();
+			Map<String, String> analyzedMeasures2 = new TreeMap<>();
+			Map<String, String> analyzedMeasures3 = new TreeMap<>();
+			Map<String, String> timestreamMeasures = new TreeMap<>();
 			timestreamMeasures.put("proc_time_ms", String.valueOf(Instant.now().toEpochMilli()));
 			
-			ArrayList<String> group1 = tepMeasureVariables(measureTypes.SAMPLED_REACTOR_FEED_STREAM6);
-			ArrayList<String> group2 = tepMeasureVariables(measureTypes.SAMPLED_PURGE_GAS_ANALYSIS_STREAM9);
-			ArrayList<String> group3 = tepMeasureVariables(measureTypes.SAMPLED_PRODUCT_ANALYSIS_STREAM11);
+			ArrayList<String> group1 = tepMeasureVariables(measureTypes.CONTINUOUS_REACTOR_FEED_STREAM6);
+			ArrayList<String> group2 = tepMeasureVariables(measureTypes.CONTINUOUS_PURGE_GAS_STREAM9);
+			ArrayList<String> group3 = tepMeasureVariables(measureTypes.CONTINUOUS_PRODUCT_ANALYSIS_STREAM11);
 
 			
 			for (Map.Entry<String, Object> entry : map.entrySet()) {
 				String key = entry.getKey();
 				String value = entry.getValue().toString();
-				if(group1.contains(key)) {
+				if (group1.contains(key)) {
 					analyzedMeasures1.put(key, value);
-					}
-				if(group2.contains(key)) {
+				} else if (group2.contains(key)) {
 					analyzedMeasures2.put(key, value);
-					}
-				if(group3.contains(key)) {
+				} else if (group3.contains(key)) {
 					analyzedMeasures3.put(key, value);
-					}
-				else {
+				} else {
 					timestreamMeasures.put(key, value);
 				}
-				}
+			}
 			
 			
 			// #########
-			// all analyzed measures to Double[]
-			Double[] measureDoubleValues1 = new Double[analyzedMeasures1.size()];
-			int i=0;
-			for (Map.Entry<String, String> entry : analyzedMeasures1.entrySet()) {
-				Double val = Double.parseDouble(entry.getValue());
-				measureDoubleValues1[i]=val;
-				i++;
-			}
+			// all analyzed measures to Double[] using deterministic field ordering
+			Double[] measureDoubleValues1 = toSortedDoubleArray(analyzedMeasures1, group1);
 			List<String> anomalyScore1 = overallAnomalyRunner1.run(measureDoubleValues1);
-			//logger.info("anomaly "+measureTypes.SAMPLED_REACTOR_FEED_STREAM6+ anomalyScore1.toString());
 			timestreamMeasures.put("anomaly_score_stream6", anomalyScore1.get(0));
 			
-			// merge the two measurements hashmaps before creating TimestreamPoints to include all analyzed values
 			timestreamMeasures.putAll(analyzedMeasures1);
 			
 			//#######
 			
 			// #########
-			// all analyzed measures to Double[]
-			Double[] measureDoubleValues2 = new Double[analyzedMeasures2.size()];
-			i=0;
-			for (Map.Entry<String, String> entry : analyzedMeasures2.entrySet()) {
-				Double val = Double.parseDouble(entry.getValue());
-				measureDoubleValues2[i]=val;
-				i++;
-			}
+			// all analyzed measures to Double[] using deterministic field ordering
+			Double[] measureDoubleValues2 = toSortedDoubleArray(analyzedMeasures2, group2);
 			List<String> anomalyScore2 = overallAnomalyRunner2.run(measureDoubleValues2);
-			//logger.info("anomaly "+measureTypes.SAMPLED_PURGE_GAS_ANALYSIS_STREAM9+ anomalyScore2.toString());
 			timestreamMeasures.put("anomaly_score_stream9", anomalyScore2.get(0));
 
-			// merge the two measurements hashmaps before creating TimestreamPoints to include all analyzed values
 			timestreamMeasures.putAll(analyzedMeasures2);
 
 			//#######
 
 			// #########
-			// all analyzed measures to Double[]
-			Double[] measureDoubleValues3 = new Double[analyzedMeasures3.size()];
-			i=0;
-			for (Map.Entry<String, String> entry : analyzedMeasures3.entrySet()) {
-				Double val = Double.parseDouble(entry.getValue());
-				measureDoubleValues3[i]=val;
-				i++;
-			}
+			// all analyzed measures to Double[] using deterministic field ordering
+			Double[] measureDoubleValues3 = toSortedDoubleArray(analyzedMeasures3, group3);
 			List<String> anomalyScore3 = overallAnomalyRunner3.run(measureDoubleValues3);
-			//logger.info("anomaly "+measureTypes.SAMPLED_PRODUCT_ANALYSIS_STREAM11+ anomalyScore3.toString());
 			timestreamMeasures.put("anomaly_score_stream_11", anomalyScore3.get(0));
 
-			// merge the two measurements hashmaps before creating TimestreamPoints to include all analyzed values
 			timestreamMeasures.putAll(analyzedMeasures3);
 			
 

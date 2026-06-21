@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @SuppressWarnings("serial")
@@ -128,16 +129,30 @@ public class AnomalyJsonToTimestreamPayloadFn extends RichMapFunction<String, Li
 	 * a) create an overall anomaly value using all double measurement values 
 	 * b) to transform and again `map` the json to create single TimeStream Records
 	 */
+	private Double[] toSortedDoubleArray(Map<String, String> measures, List<String> orderedFieldNames) {
+		Double[] result = new Double[orderedFieldNames.size()];
+		for (int i = 0; i < orderedFieldNames.size(); i++) {
+			String fieldName = orderedFieldNames.get(i);
+			String value = measures.get(fieldName);
+			if (value != null) {
+				result[i] = Double.parseDouble(value);
+			} else {
+				result[i] = 0.0;
+			}
+		}
+		return result;
+	}
+
 	@Override
 	public List<TimestreamPoint> map(String jsonString) {
 			HashMap<String, Object> map = new Gson().fromJson(jsonString,
 					new TypeToken<HashMap<String, JsonElement>>() {
 					}.getType());
 			TimestreamPoint container = new TimestreamPoint();
-			Map<String, String> analyzedMeasures1 = new HashMap<>(map.size());
-			Map<String, String> analyzedMeasures2 = new HashMap<>(map.size());
-			Map<String, String> analyzedMeasures3 = new HashMap<>(map.size());
-			Map<String, String> timestreamMeasures = new HashMap<>(map.size());
+			Map<String, String> analyzedMeasures1 = new TreeMap<>();
+			Map<String, String> analyzedMeasures2 = new TreeMap<>();
+			Map<String, String> analyzedMeasures3 = new TreeMap<>();
+			Map<String, String> timestreamMeasures = new TreeMap<>();
 			
 			ArrayList<String> group1 = tepMeasureVariables(measureTypes.CONTINUOUS_REACTOR_FEED_STREAM6);
 			ArrayList<String> group2 = tepMeasureVariables(measureTypes.CONTINUOUS_PURGE_GAS_STREAM9);
@@ -147,19 +162,16 @@ public class AnomalyJsonToTimestreamPayloadFn extends RichMapFunction<String, Li
 			for (Map.Entry<String, Object> entry : map.entrySet()) {
 				String key = entry.getKey();
 				String value = entry.getValue().toString();
-				if(group1.contains(key)) {
+				if (group1.contains(key)) {
 					analyzedMeasures1.put(key, value);
-					}
-				if(group2.contains(key)) {
+				} else if (group2.contains(key)) {
 					analyzedMeasures2.put(key, value);
-					}
-				if(group3.contains(key)) {
+				} else if (group3.contains(key)) {
 					analyzedMeasures3.put(key, value);
-					}
-				else {
+				} else {
 					timestreamMeasures.put(key, value);
 				}
-				}
+			}
 			
 			container.setTime(Instant.now().toEpochMilli());
 			container.setTimeUnit("MILLISECONDS");
@@ -167,55 +179,31 @@ public class AnomalyJsonToTimestreamPayloadFn extends RichMapFunction<String, Li
 			
 			
 			// #########
-			// all analyzed measures to Double[]
-			Double[] measureDoubleValues1 = new Double[analyzedMeasures1.size()];
-			int i=0;
-			for (Map.Entry<String, String> entry : analyzedMeasures1.entrySet()) {
-				Double val = Double.parseDouble(entry.getValue());
-				measureDoubleValues1[i]=val;
-				i++;
-			}
+			// all analyzed measures to Double[] using deterministic field ordering
+			Double[] measureDoubleValues1 = toSortedDoubleArray(analyzedMeasures1, group1);
 			List<String> anomalyScore1 = overallAnomalyRunner1.run(measureDoubleValues1);
-			//logger.info("anomaly "+measureTypes.SAMPLED_REACTOR_FEED_STREAM6+ anomalyScore1.toString());
 			timestreamMeasures.put("anomaly_score_stream6", anomalyScore1.get(0));
 			
-			// merge the two measurements hashmaps before creating TimestreamPoints to include all analyzed values
 			timestreamMeasures.putAll(analyzedMeasures1);
 			
 			//#######
 			
 			// #########
-			// all analyzed measures to Double[]
-			Double[] measureDoubleValues2 = new Double[analyzedMeasures2.size()];
-			i=0;
-			for (Map.Entry<String, String> entry : analyzedMeasures2.entrySet()) {
-				Double val = Double.parseDouble(entry.getValue());
-				measureDoubleValues2[i]=val;
-				i++;
-			}
+			// all analyzed measures to Double[] using deterministic field ordering
+			Double[] measureDoubleValues2 = toSortedDoubleArray(analyzedMeasures2, group2);
 			List<String> anomalyScore2 = overallAnomalyRunner2.run(measureDoubleValues2);
-			//logger.info("anomaly "+measureTypes.SAMPLED_PURGE_GAS_ANALYSIS_STREAM9+ anomalyScore2.toString());
 			timestreamMeasures.put("anomaly_score_stream9", anomalyScore2.get(0));
 
-			// merge the two measurements hashmaps before creating TimestreamPoints to include all analyzed values
 			timestreamMeasures.putAll(analyzedMeasures2);
 
 			//#######
 
 			// #########
-			// all analyzed measures to Double[]
-			Double[] measureDoubleValues3 = new Double[analyzedMeasures3.size()];
-			i=0;
-			for (Map.Entry<String, String> entry : analyzedMeasures3.entrySet()) {
-				Double val = Double.parseDouble(entry.getValue());
-				measureDoubleValues3[i]=val;
-				i++;
-			}
+			// all analyzed measures to Double[] using deterministic field ordering
+			Double[] measureDoubleValues3 = toSortedDoubleArray(analyzedMeasures3, group3);
 			List<String> anomalyScore3 = overallAnomalyRunner3.run(measureDoubleValues3);
-			//logger.info("anomaly "+measureTypes.SAMPLED_PRODUCT_ANALYSIS_STREAM11+ anomalyScore3.toString());
 			timestreamMeasures.put("anomaly_score_stream_11", anomalyScore3.get(0));
 
-			// merge the two measurements hashmaps before creating TimestreamPoints to include all analyzed values
 			timestreamMeasures.putAll(analyzedMeasures3);
 
 			//#######
